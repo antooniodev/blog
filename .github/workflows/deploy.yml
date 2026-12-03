@@ -4,6 +4,12 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch: {}
+
+# One deploy at a time; a new run waits for the current one.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 env:
   IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/blog
@@ -36,6 +42,13 @@ jobs:
             ${{ env.IMAGE_NAME }}:latest
             ${{ env.IMAGE_NAME }}:${{ github.sha }}
 
+      # Service webhook: Portainer moves blog_web to the image of this commit.
       - name: Trigger Portainer redeploy
+        env:
+          WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
         run: |
-          curl -sf -X POST "${{ secrets.PORTAINER_WEBHOOK_URL }}"
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::error::PORTAINER_WEBHOOK_URL is not set"
+            exit 1
+          fi
+          curl -fsS --max-time 60 -X POST "$WEBHOOK_URL?tag=$GITHUB_SHA"
